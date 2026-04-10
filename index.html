@@ -1,0 +1,430 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>じゃんけん地雷 v20.1 FINAL</title>
+
+<style>
+body{
+margin:0;
+font-family:system-ui;
+background:#0f1220;
+color:#fff;
+}
+
+#statusBar{
+position:sticky;
+top:0;
+display:flex;
+justify-content:space-between;
+padding:10px;
+background:#11182e;
+border-bottom:2px solid #2a3357;
+font-size:14px;
+}
+
+#phase{
+text-align:center;
+padding:8px;
+background:#1b2138;
+font-weight:bold;
+}
+
+.container{max-width:800px;margin:auto;padding:12px;}
+
+.panel{
+background:#1b2138;
+padding:12px;
+border-radius:12px;
+margin-bottom:12px;
+}
+
+.cards{
+display:flex;
+justify-content:center;
+gap:10px;
+margin:10px 0;
+}
+
+.card{
+font-size:30px;
+padding:10px;
+border-radius:12px;
+background:#2a3357;
+opacity:.5;
+cursor:pointer;
+transition:.2s;
+user-select:none;
+}
+
+.card.selected{
+opacity:1;
+transform:scale(1.25);
+border:2px solid #00ffcc;
+box-shadow:0 0 10px #00ffcc;
+}
+
+button{
+padding:10px;
+margin:4px;
+border:none;
+border-radius:10px;
+background:#2a3357;
+color:#fff;
+cursor:pointer;
+transition:.2s;
+}
+
+button.selected{
+background:#00ffcc;
+color:#000;
+box-shadow:0 0 10px #00ffcc;
+transform:scale(1.05);
+}
+
+.log{
+background:#0b1020;
+padding:10px;
+border-radius:10px;
+font-size:13px;
+max-height:180px;
+overflow:auto;
+}
+
+.logItem{
+background:#11182e;
+border-left:3px solid #00ffcc;
+padding:6px;
+margin-bottom:6px;
+}
+
+#win{
+display:none;
+position:fixed;
+top:0;left:0;
+width:100%;height:100%;
+background:rgba(0,0,0,.9);
+justify-content:center;
+align-items:center;
+flex-direction:column;
+font-size:30px;
+}
+</style>
+</head>
+
+<body>
+
+<!-- STATUS -->
+<div id="statusBar">
+<div>🏆 P1:<span id="p1w">0</span> / P2:<span id="p2w">0</span></div>
+<div>💥 P1:<span id="p1h">0</span> P2:<span id="p2h">0</span></div>
+</div>
+
+<div id="phase">✊ P1のターン（手選択）</div>
+
+<div class="container">
+
+<!-- P1 -->
+<div class="panel" id="p1Panel">
+
+<h3>P1</h3>
+
+<div id="handUI1">
+<div class="cards">
+<div class="card" onclick="setHand(1,1,this)">✊</div>
+<div class="card" onclick="setHand(1,2,this)">✌️</div>
+<div class="card" onclick="setHand(1,3,this)">✋</div>
+</div>
+<button onclick="switchToBomb()">💣 地雷へ</button>
+</div>
+
+<div id="bombUI1" style="display:none;">
+<h4>💣 地雷（P1専用）</h4>
+<div id="p1BombView"></div>
+
+<div class="cards">
+<div class="card" onclick="setBomb(1,1,this)">✊</div>
+<div class="card" onclick="setBomb(1,2,this)">✌️</div>
+<div class="card" onclick="setBomb(1,3,this)">✋</div>
+</div>
+<button onclick="switchToHand()">✊ 手へ</button>
+</div>
+
+<button onclick="useScan(1,this)">🔍 探索</button>
+<button onclick="useBind(1,1,this)">⛓✊</button>
+<button onclick="useBind(1,2,this)">⛓✌️</button>
+<button onclick="useBind(1,3,this)">⛓✋</button>
+
+<button onclick="toP2()">➡ P2へ</button>
+</div>
+
+<!-- P2 -->
+<div class="panel" id="p2Panel" style="display:none;">
+
+<h3>P2</h3>
+
+<div id="handUI2">
+<div class="cards">
+<div class="card" onclick="setHand(2,1,this)">✊</div>
+<div class="card" onclick="setHand(2,2,this)">✌️</div>
+<div class="card" onclick="setHand(2,3,this)">✋</div>
+</div>
+<button onclick="switchToBomb()">💣 地雷へ</button>
+</div>
+
+<div id="bombUI2" style="display:none;">
+<h4>💣 地雷（P2専用）</h4>
+<div id="p2BombView"></div>
+
+<div class="cards">
+<div class="card" onclick="setBomb(2,1,this)">✊</div>
+<div class="card" onclick="setBomb(2,2,this)">✌️</div>
+<div class="card" onclick="setBomb(2,3,this)">✋</div>
+</div>
+<button onclick="switchToHand()">✊ 手へ</button>
+</div>
+
+<button onclick="useScan(2,this)">🔍 探索</button>
+<button onclick="useBind(2,1,this)">⛓✊</button>
+<button onclick="useBind(2,2,this)">⛓✌️</button>
+<button onclick="useBind(2,3,this)">⛓✋</button>
+
+<button onclick="resolve()">⚡ 結果</button>
+</div>
+
+<!-- LOG -->
+<div class="panel">
+<h3>📜 履歴</h3>
+<div class="log" id="log"></div>
+</div>
+
+<div id="win"></div>
+
+</div>
+
+<script>
+
+/* ===== STATE（完全個別管理） ===== */
+const state={
+p1:{hand:null,bomb:null,win:0,hit:0,scan:false,bind:false,banned:null,bombCount:0},
+p2:{hand:null,bomb:null,win:0,hit:0,scan:false,bind:false,banned:null,bombCount:0},
+log:[]
+};
+
+/* ===== PHASE ===== */
+let phaseMode="hand";
+
+function switchToBomb(){
+phaseMode="bomb";
+handUI1.style.display="none";
+handUI2.style.display="none";
+bombUI1.style.display="block";
+bombUI2.style.display="block";
+phase.innerText="💣 地雷フェーズ";
+}
+
+function switchToHand(){
+phaseMode="hand";
+handUI1.style.display="block";
+handUI2.style.display="block";
+bombUI1.style.display="none";
+bombUI2.style.display="none";
+phase.innerText="✊ 手フェーズ";
+}
+
+/* ===== HAND ===== */
+function setHand(p,v,el){
+if(phaseMode!=="hand")return;
+const me=p===1?state.p1:state.p2;
+if(me.banned===v)return;
+me.hand=v;
+highlight(el);
+}
+
+/* ===== BOMB ===== */
+function setBomb(p,v,el){
+if(phaseMode!=="bomb")return;
+
+const me=p===1?state.p1:state.p2;
+
+if(me.bomb!==null && me.bombCount>=3)return;
+
+if(me.bomb!==v)me.bombCount++;
+
+me.bomb=v;
+
+highlight(el);
+renderBombView();
+}
+
+/* ===== SCAN ===== */
+function useScan(p,el){
+
+const me=p===1?state.p1:state.p2;
+const enemy=p===1?state.p2:state.p1;
+
+if(me.scan)return;
+
+me.scan=true;
+
+highlight(el);
+
+const map={1:"✊",2:"✌️",3:"✋"};
+const options=[1,2,3].filter(x=>x!==enemy.bomb);
+
+alert("🔍 "+map[options[Math.floor(Math.random()*options.length)]]);
+}
+
+/* ===== BIND ===== */
+function useBind(p,v,el){
+
+const me=p===1?state.p1:state.p2;
+const enemy=p===1?state.p2:state.p1;
+
+if(me.bind)return;
+
+me.bind=true;
+
+enemy.banned=v;
+
+highlight(el);
+}
+
+/* ===== TURN ===== */
+function toP2(){
+p1Panel.style.display="none";
+p2Panel.style.display="block";
+phase.innerText="➡ P2";
+}
+
+/* ===== BOMB APPLY ===== */
+function applyBomb(){
+
+let hitLog={p1:false,p2:false};
+
+if(state.p1.bomb===state.p2.hand){
+state.p2.hit++;
+hitLog.p2=true;
+}
+
+if(state.p2.bomb===state.p1.hand){
+state.p1.hit++;
+hitLog.p1=true;
+}
+
+return hitLog;
+}
+
+/* ===== JUDGE ===== */
+function judge(a,b){
+if(a===b)return 0;
+if((a===1&&b===2)||(a===2&&b===3)||(a===3&&b===1))return 1;
+return 2;
+}
+
+/* ===== RESOLVE ===== */
+function resolve(){
+
+if(state.p1.hand==null||state.p2.hand==null){
+alert("✊ 手が未選択");
+return;
+}
+
+const r=judge(state.p1.hand,state.p2.hand);
+
+const bombLog=applyBomb();
+
+if(r===1)state.p1.win++;
+if(r===2)state.p2.win++;
+
+state.log.push({
+p1:state.p1.hand,
+p2:state.p2.hand,
+r,
+bombLog
+});
+
+render();
+
+if(state.p1.win>=7||state.p2.hit>=4)return end("🏆 P1 WIN");
+if(state.p2.win>=7||state.p1.hit>=4)return end("🏆 P2 WIN");
+
+reset();
+}
+
+/* ===== RESET ===== */
+function reset(){
+
+state.p1.hand=null;
+state.p2.hand=null;
+
+state.p1.scan=false;
+state.p2.scan=false;
+state.p1.bind=false;
+state.p2.bind=false;
+
+switchToHand();
+
+p1Panel.style.display="block";
+p2Panel.style.display="none";
+
+phase.innerText="✊ P1のターン";
+}
+
+/* ===== RENDER ===== */
+function render(){
+
+p1w.innerText=state.p1.win;
+p2w.innerText=state.p2.win;
+p1h.innerText=state.p1.hit;
+p2h.innerText=state.p2.hit;
+
+log.innerHTML="";
+
+state.log.slice(-10).forEach(l=>{
+
+const icon=v=>v===1?"✊":v===2?"✌️":"✋";
+
+let bombText="";
+
+if(l.bombLog?.p1) bombText+=" 💣P1ヒット";
+if(l.bombLog?.p2) bombText+=" 💣P2ヒット";
+
+const d=document.createElement("div");
+d.className="logItem";
+
+d.innerHTML=
+`${icon(l.p1)} vs ${icon(l.p2)}<br>`+
+`${l.r===1?"🟦P1勝ち":l.r===2?"🟥P2勝ち":"⚪ 引き分け"}`+
+(bombText?`<br>${bombText}`:"");
+
+log.appendChild(d);
+});
+}
+
+/* ===== BOMB UI ===== */
+function renderBombView(){
+p1BombView.innerText=`💣 ${state.p1.bomb ?? "❌"} / 🔁${3-state.p1.bombCount}`;
+p2BombView.innerText=`💣 ${state.p2.bomb ?? "❌"} / 🔁${3-state.p2.bombCount}`;
+}
+
+/* ===== END ===== */
+function end(msg){
+win.style.display="flex";
+win.innerHTML=`<div>${msg}</div><button onclick="location.reload()">RESTART</button>`;
+}
+
+/* ===== UI ===== */
+function highlight(el){
+document.querySelectorAll(".card,.button").forEach(c=>c.classList.remove("selected"));
+el.classList.add("selected");
+}
+
+/* init */
+renderBombView();
+
+</script>
+
+</body>
+</html>
